@@ -16,7 +16,12 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const relationships = await db.select().from(recordRelationships).where(or(eq(recordRelationships.sourceRecordId, id), eq(recordRelationships.targetRecordId, id)));
   const relatedIds = [...new Set(relationships.flatMap((relationship) => [relationship.sourceRecordId, relationship.targetRecordId]).filter((recordId) => recordId !== id))];
   const related = relatedIds.length ? await db.select().from(records).where(or(...relatedIds.map((recordId) => eq(records.id, recordId)))) : [];
-  return Response.json({ relationships, related });
+  const visible = related.filter((item) => canViewRecord(auth, item));
+  const visibleIds = new Set([id, ...visible.map((item) => item.id)]);
+  return Response.json({
+    relationships: relationships.filter((item) => visibleIds.has(item.sourceRecordId) && visibleIds.has(item.targetRecordId)),
+    related: visible,
+  });
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {

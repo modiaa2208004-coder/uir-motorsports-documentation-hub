@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { AppUser } from "../../roles";
+import { authMode } from "../../auth";
+import { activeEmailUserIds } from "../../email-auth/store";
 import { records, userDepartments, users } from "../../../db/schema";
 import type { getDb } from "../../../db";
 import {
@@ -62,6 +64,7 @@ export async function userIdsForDepartment(db: ReturnType<typeof getDb>, departm
 }
 
 export async function registeredUserIds(db: ReturnType<typeof getDb>) {
+  if (authMode() === "email") return activeEmailUserIds(db);
   const rows = await db.select({ id: users.id }).from(users);
   return new Set(rows.map((row: { id: string }) => row.id));
 }

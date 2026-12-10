@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { AppUser } from "../../roles";
 import { canEdit, userOfficialRoles } from "../../roles";
-import { localUsers } from "../../auth";
+import { authMode, localUsers } from "../../auth";
+import { activeEmailUserIds } from "../../email-auth/store";
 import type { getDb } from "../../../db";
 import {
   approvalSteps,
@@ -125,7 +126,10 @@ async function organizationContext(db: WorkflowDb): Promise<OrganizationContext>
   ]);
   const userMap = new Map<string, { id: string; displayName: string; email: string; role: string; departments: string[]; roles: string[] }>();
   for (const user of localUsers()) userMap.set(user.id, { id: user.id, displayName: user.displayName, email: user.email, role: user.role, departments: user.departments ?? [], roles: userOfficialRoles(user) });
-  for (const user of userRows) userMap.set(user.id, { id: user.id, displayName: user.displayName, email: user.email, role: user.role, departments: [], roles: [] });
+  const active = authMode() === "email" ? activeEmailUserIds(db) : null;
+  for (const user of userRows) {
+    if (!active || active.has(user.id)) userMap.set(user.id, { id: user.id, displayName: user.displayName, email: user.email, role: user.role, departments: [], roles: [] });
+  }
   for (const item of departmentRows) {
     const user = userMap.get(item.userId);
     if (user && !user.departments.includes(item.department)) user.departments.push(item.department);
@@ -137,6 +141,7 @@ async function organizationContext(db: WorkflowDb): Promise<OrganizationContext>
   const userPositionCodes = new Map<string, string[]>();
   const positionById = new Map(positionRows.map((position) => [position.id, position.code]));
   for (const assignment of assignmentRows) {
+    if (active && !active.has(assignment.userId)) continue;
     const code = positionById.get(assignment.positionId);
     if (code) userPositionCodes.set(assignment.userId, [...(userPositionCodes.get(assignment.userId) ?? []), code]);
   }

@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { recordEvents, records, evidence } from "../../../db/schema";
 import { canEdit, requireApiUser } from "../../auth";
 import { getEvidenceStorage } from "../_lib/evidenceStorage";
+import { canViewRecord } from "../_lib/hierarchy";
 
 export const runtime = "nodejs";
 
@@ -27,13 +28,16 @@ export async function GET(request: Request) {
       return Response.json({ error: "recordId is required" }, { status: 400 });
     }
 
-    const rows = await (await database())
+    const db = await database();
+    const [record] = await db.select().from(records).where(eq(records.id, recordId)).limit(1);
+    if (!record || !canViewRecord(auth, record)) return Response.json({ error: "Record not found" }, { status: 404 });
+    const rows = await db
       .select()
       .from(evidence)
       .where(eq(evidence.recordId, recordId))
       .orderBy(asc(evidence.createdAt));
 
-    return Response.json({ evidence: rows.filter((item) => !item.deletedAt) });
+    return Response.json({ evidence: rows.filter((item) => !item.deletedAt) }, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "Unable to load evidence" },

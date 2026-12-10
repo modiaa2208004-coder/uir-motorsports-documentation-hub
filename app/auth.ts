@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
+import { emailAuthConfig } from "./email-auth/config";
 import { canEdit, isOfficialRole, type AppUser, type AppUserRole, type OfficialRole } from "./roles";
 
 export { canEdit, canManageTeam, isOfficialRole, officialRoles, userHasRole, userOfficialRoles } from "./roles";
@@ -26,6 +27,7 @@ export function authMode() {
 }
 
 export function localUsers(): AppUser[] {
+  if (authMode() !== "local") return [];
   const configured = process.env.LOCAL_AUTH_USERS?.trim();
   if (configured) {
     try {
@@ -95,7 +97,7 @@ export async function localLoginUsers(): Promise<AppUser[]> {
 }
 
 export async function getCurrentUser(): Promise<AppUser | null> {
-  const value = (await cookies()).get(SESSION_COOKIE)?.value;
+  const value = (await cookies()).get(sessionCookieName())?.value;
   if (value) return verifySession(value);
 
   if (authMode() === "chatgpt") {
@@ -119,12 +121,15 @@ export async function requireApiUser(): Promise<AppUser | Response> {
 }
 
 export function createSession(user: AppUser) {
-  const payload = Buffer.from(JSON.stringify({ ...user, exp: Date.now() + SESSION_TTL_SECONDS * 1000 })).toString("base64url");
+  const mode = authMode();
+  const audience = mode === "email" ? emailAuthConfig()?.audience : undefined;
+  if (mode === "email" && !audience) throw new Error("Email sign-in is not configured");
+  const payload = Buffer.from(JSON.stringify({ ...user, mode, audience, exp: Date.now() + SESSION_TTL_SECONDS * 1000 })).toString("base64url");
   return `${payload}.${signature(payload)}`;
 }
 
 export function sessionCookieName() {
-  return SESSION_COOKIE;
+  return authMode() === "email" ? "uir_email_session" : SESSION_COOKIE;
 }
 
 export function sessionTtlSeconds() {
@@ -173,7 +178,15 @@ async function verifySession(value: string): Promise<AppUser | null> {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Record<string, unknown>;
     if (typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
     if (typeof parsed.id !== "string" || typeof parsed.displayName !== "string" || typeof parsed.email !== "string" || !isUserRole(parsed.role)) return null;
-    if (authMode() === "local") {
+    const mode = authMode();
+    if (parsed.mode !== undefined && parsed.mode !== mode) return null;
+    if (mode === "email") {
+      const config = emailAuthConfig();
+      if (!config || parsed.mode !== mode || parsed.audience !== config.audience) return null;
+      const { getEmailSessionUser } = await import("./email-auth/store");
+      return getEmailSessionUser(parsed.id, parsed.email);
+    }
+    if (mode === "local") {
       const matched = (await localLoginUsers()).find((user) => user.id === parsed.id && user.email === parsed.email);
       if (!matched) return null;
       return matched;

@@ -73,7 +73,8 @@ button { color: inherit; }
 .auth-card p { color: var(--muted); font-size: 12px; line-height: 1.65; }
 .auth-card code { color: #d7e1e5; font-size: 11px; }
 .auth-label { display: block; margin: 27px 0 8px; color: var(--muted); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
-.auth-card select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid #35434b; background: #0b1318; color: var(--text); }
+.auth-card select, .auth-card input { width: 100%; height: 46px; padding: 0 12px; border: 1px solid #35434b; background: #0b1318; color: var(--text); }
+.auth-card .auth-preview-note { color: #e6c480; }
 .auth-submit { width: 100%; margin-top: 16px; }
 .auth-link { display: block; color: var(--text); text-align: center; text-decoration: none; line-height: 46px; }
 .auth-note { display: block; margin-top: 20px; color: var(--dim); font-size: 10px; line-height: 1.5; }
@@ -420,6 +421,15 @@ button { color: inherit; }
 .team-directory > header { display: flex; justify-content: space-between; align-items: center; padding: 18px; border-bottom: 1px solid var(--line); }
 .team-directory > header small { color: var(--red); font-size: 8px; letter-spacing: .13em; }
 .team-directory > header h2 { margin: 6px 0 0; font-size: 18px; }
+.team-invitations { margin-bottom: 16px; }
+.invite-form, .invite-list > li { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding: 14px 18px; }
+.invite-form label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.invite-note { margin: 0; padding: 6px 18px 12px; color: var(--muted); font-size: 12px; }
+.invite-list { margin: 0; padding: 0; list-style: none; }
+.invite-list > li { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; border-top: 1px solid var(--line); font-size: 12px; }
+.invite-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.invite-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 720px) { .invite-form, .invite-list > li { grid-template-columns: 1fr; } .invite-actions { justify-content: flex-start; } }
 .organization-setting { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: #101b20; }
 .organization-setting > div:first-child { display: grid; gap: 3px; }
 .organization-setting small { color: var(--red); font-size: 8px; letter-spacing: .13em; }

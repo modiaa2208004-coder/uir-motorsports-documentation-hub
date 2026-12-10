@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { authMode, getCurrentUser, localLoginUsers } from "../auth";
+import { emailAuthConfig } from "../email-auth/config";
+import EmailLoginForm from "./EmailLoginForm";
 import LoginForm from "./LoginForm";
 
 export default async function LoginPage({
@@ -10,6 +12,11 @@ export default async function LoginPage({
   if (await getCurrentUser()) redirect("/");
   const mode = authMode();
   const error = (await searchParams).error;
+
+  if (mode === "email") {
+    const config = emailAuthConfig();
+    return <EmailLoginForm configured={Boolean(config)} preview={config?.delivery === "preview"} />;
+  }
 
   if (mode !== "local") {
     return (

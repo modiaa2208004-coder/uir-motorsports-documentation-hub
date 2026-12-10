@@ -65,6 +65,25 @@ export const userRoles = sqliteTable(
   }),
 );
 
+export const emailAccess = sqliteTable("email_access", {
+  userId: text("user_id").primaryKey().references(() => users.id),
+  email: text("email").notNull().unique(),
+  providerUserId: text("provider_user_id").unique(),
+  invitedByUserId: text("invited_by_user_id"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  joinedAt: text("joined_at"),
+  revokedAt: text("revoked_at"),
+});
+
+export const emailChallenges = sqliteTable("email_challenges", {
+  email: text("email").primaryKey(),
+  id: text("id").notNull(),
+  issuedAt: integer("issued_at").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  usedAt: integer("used_at"),
+  previewDigest: text("preview_digest"),
+});
+
 export type ProjectMemberRole = "owner" | "editor" | "viewer" | "reviewer";
 
 export const projectMembers = sqliteTable(

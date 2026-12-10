@@ -72,7 +72,8 @@ export async function POST(request: Request) {
     const submittedRole = payload.submittedRole?.trim() || userOfficialRoles(auth)[0] || "Member";
     const status = payload.status === undefined ? "Draft" : parseRecordStatus(payload.status);
     if (!title || !type || !system) return Response.json({ error: "title, type and system are required" }, { status: 400 });
-    if (payload.submittedRole && !userOfficialRoles(auth).includes(payload.submittedRole as never)) return Response.json({ error: "Choose one of your assigned roles for this submission" }, { status: 403 });
+    const official = userOfficialRoles(auth);
+    if (payload.submittedRole && ![...official, ...(!official.length ? ["Member"] : [])].includes(submittedRole)) return Response.json({ error: "Choose one of your assigned roles for this submission" }, { status: 403 });
     if (!status || status !== "Draft") return Response.json({ error: "New records must start as Draft and be submitted through the review workflow." }, { status: 400 });
 
     const dueAt = parseDate(payload.dueAt);

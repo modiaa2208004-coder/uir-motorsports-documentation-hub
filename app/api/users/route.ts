@@ -1,6 +1,8 @@
 import { and, eq, ne } from "drizzle-orm";
 import { organizationalPositions, userDepartments, userPositions, userRoles, users } from "../../../db/schema";
-import { canEdit, canManageTeam, isOfficialRole, localUsers, officialRoles, requireApiUser } from "../../auth";
+import { authMode, canEdit, canManageTeam, isOfficialRole, localUsers, officialRoles, requireApiUser } from "../../auth";
+import { BOOTSTRAP_USER_ID, emailAuthConfig, validJsonOrigin } from "../../email-auth/config";
+import { activeEmailUserIds } from "../../email-auth/store";
 import type { OfficialRole } from "../../roles";
 import { ensureOrganization, getDescendantDepartments, getManagementChain, organizationPositions, userPositionCodes } from "../_lib/hierarchy";
 
@@ -36,7 +38,8 @@ export async function GET() {
   ]);
   const departmentMap = new Map<string, string[]>();
   for (const item of departmentRows) departmentMap.set(item.userId, [...(departmentMap.get(item.userId) ?? []), item.department]);
-  const byId = new Map(registered.map((user) => [user.id, user]));
+  const active = authMode() === "email" ? activeEmailUserIds(db) : null;
+  const byId = new Map(registered.filter((user) => !active || active.has(user.id)).map((user) => [user.id, user]));
   for (const user of localUsers()) if (!byId.has(user.id)) byId.set(user.id, { ...user, createdAt: "", updatedAt: "" });
   const responseUsers = await Promise.all([...byId.values()].map(async (user) => {
     const departments = departmentMap.get(user.id) ?? [];
@@ -65,6 +68,12 @@ export async function GET() {
 export async function POST(request: Request) {
   const auth = await requireApiUser();
   if (auth instanceof Response) return auth;
+  const emailMode = authMode() === "email";
+  if (emailMode) {
+    const config = emailAuthConfig();
+    if (!config || !validJsonOrigin(request, config)) return Response.json({ error: "Open the Hub directly to manage assignments." }, { status: 403 });
+    if (!canManageTeam(auth)) return Response.json({ error: "Only a team administrator can change team assignments." }, { status: 403 });
+  }
   const body = await request.json() as {
     id?: string;
     displayName?: string;
@@ -82,6 +91,12 @@ export async function POST(request: Request) {
   if (accessRole === "reviewer") return Response.json({ error: "Reviewer is assigned to a record; it is not a team role" }, { status: 400 });
 
   const db = await database();
+  if (emailMode) {
+    const existing = db.select({ email: users.email, displayName: users.displayName }).from(users).where(eq(users.id, body.id)).get();
+    if (!existing || !activeEmailUserIds(db).has(body.id)) return Response.json({ error: "Invite the member and have them sign in before changing their assignment." }, { status: 404 });
+    if (existing.email !== body.email.trim() || existing.displayName !== body.displayName.trim()) return Response.json({ error: "An invited identity cannot be changed here." }, { status: 409 });
+    if (body.id === BOOTSTRAP_USER_ID && accessRole !== "admin") return Response.json({ error: "The initial administrator must retain admin access." }, { status: 403 });
+  }
   await ensureOrganization(db);
   const availablePositions = await organizationPositions(db);
   const positionCodes = [...new Set((body.positions ?? []).map((item) => item.trim()).filter(Boolean))];

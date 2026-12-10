@@ -29,7 +29,7 @@ function dueLabel(value?: string | null) {
 
 function errorMessage(payload: { error?: string } | null, fallback: string) { return payload?.error || fallback; }
 
-export function MyWorkView({ projectId, onOpenRecord }: { projectId: string; onOpenRecord: (id: string) => void }) {
+export function MyWorkView({ projectId, userId, onOpenRecord }: { projectId: string; userId: string; onOpenRecord: (id: string) => void }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [records, setRecords] = useState<RecordSummary[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -40,11 +40,11 @@ export function MyWorkView({ projectId, onOpenRecord }: { projectId: string; onO
       const taskPayload = await json<{ tasks?: Task[] }>(taskResponse);
       const recordPayload = await json<{ records?: RecordSummary[] }>(recordResponse);
       const notificationPayload = await json<{ notifications?: Notification[] }>(notificationResponse);
-      setTasks((taskPayload?.tasks ?? []).filter((task) => task.projectId === projectId));
+      setTasks((taskPayload?.tasks ?? []).filter((task) => task.projectId === projectId && task.assignedToUserId === userId));
       setRecords((recordPayload?.records ?? []).filter((record) => record.projectId === projectId));
       setNotifications(notificationPayload?.notifications ?? []);
     }).finally(() => setLoading(false));
-  }, [projectId]);
+  }, [projectId, userId]);
   const openTasks = tasks.filter((task) => task.status !== "Done" && task.status !== "Cancelled");
   const overdue = [...openTasks, ...records.filter((record) => record.status === "Returned")].filter((item) => "dueAt" in item && item.dueAt && new Date(item.dueAt).valueOf() < now);
   const review = records.filter((record) => record.status === "In review");

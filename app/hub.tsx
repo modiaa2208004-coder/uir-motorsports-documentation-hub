@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { canEdit as canEditUser, isOfficialRole, userOfficialRoles, type AppUser } from "./roles";
+import TeamInvitations from "./workspace/TeamInvitations";
 import { ApprovalMatrixView, MyWorkView, NotificationsView, ProjectStructureView, RequestsView, TasksView } from "./workspace/Modules";
 
 type Project = {
@@ -261,9 +262,10 @@ const emptyDraft = (type = "Design Decision"): Draft => ({
   submittedRole: "",
 });
 
-export default function Hub({ user }: { user: AppUser }) {
+export default function Hub({ user, emailInvitationsEnabled = false }: { user: AppUser; emailInvitationsEnabled?: boolean }) {
   const canEdit = canEditUser(user);
-  const currentUserRoles = userOfficialRoles(user);
+  const officialUserRoles = userOfficialRoles(user);
+  const currentUserRoles = officialUserRoles.length ? officialUserRoles : ["Member"];
   const canCreate = true;
   const [view, setView] = useState("Dashboard");
   const [project, setProject] = useState<Project>(fallbackProject);
@@ -291,9 +293,21 @@ export default function Hub({ user }: { user: AppUser }) {
 
   useEffect(() => {
     void loadWorkspace();
-    void fetch("/api/users").then((response) => response.ok ? readJson<{ users?: AppUser[]; roles?: string[]; departments?: string[]; positions?: OrganizationPositionOption[] }>(response) : null).then((payload) => { setTeamUsers(payload?.users ?? []); setTeamRoles(payload?.roles ?? []); setTeamDepartments(payload?.departments ?? []); setTeamPositions(payload?.positions ?? []); }).catch(() => undefined);
+    void loadTeam();
     void fetch("/api/organization").then((response) => response.ok ? readJson<{ overdueEscalationHours?: number }>(response) : null).then((payload) => { if (payload?.overdueEscalationHours) setOverdueEscalationHours(payload.overdueEscalationHours); }).catch(() => undefined);
   }, []);
+
+  async function loadTeam() {
+    try {
+      const response = await fetch("/api/users", { cache: "no-store" });
+      if (!response.ok) return;
+      const team = await readJson<{ users?: AppUser[]; roles?: string[]; departments?: string[]; positions?: OrganizationPositionOption[] }>(response);
+      setTeamUsers(team?.users ?? []);
+      setTeamRoles(team?.roles ?? []);
+      setTeamDepartments(team?.departments ?? []);
+      setTeamPositions(team?.positions ?? []);
+    } catch { /* Leave the last loaded team list in place if offline. */ }
+  }
 
   async function loadWorkspace() {
     setLoading(true);
@@ -546,7 +560,7 @@ export default function Hub({ user }: { user: AppUser }) {
           </>
         )}
 
-        {view === "My Work" && <MyWorkView projectId={project.id} onOpenRecord={openRecordById} />}
+        {view === "My Work" && <MyWorkView projectId={project.id} userId={user.id} onOpenRecord={openRecordById} />}
 
         {view === "Project" && (
           <Module title={`${project.name} project`} intro="The project is the container. All engineering records, evidence and generated reports live inside it.">
@@ -557,13 +571,14 @@ export default function Hub({ user }: { user: AppUser }) {
         {view === "Structure" && <ProjectStructureView projectId={project.id} canManage={canEdit} />}
 
         {view === "Team" && (
-          <Module title="Team directory" intro="Assign each member a UIR Motorsports role and one or more departments. Department leaders can manage only their own departments.">
+          <Module title="Team directory" intro="Assign each member a UIR Motorsports role and one or more departments.">
+            {canEdit && emailInvitationsEnabled && <TeamInvitations departments={teamDepartments} onChanged={() => void loadTeam()} />}
             <TeamDirectory currentUser={user} users={teamUsers} roles={teamRoles} departments={teamDepartments} positions={teamPositions} onUpdated={(updated) => setTeamUsers((current) => current.map((item) => item.id === updated.id ? updated : item))} />
             <OrganizationSettings currentUser={user} hours={overdueEscalationHours} onSaved={setOverdueEscalationHours} />
           </Module>
         )}
 
-        {view === "Calendar" && <CalendarView records={records} userId={user.id} canSeeAll={canEdit} onOpen={setSelected} />}
+        {view === "Calendar" && <CalendarView records={records} projectId={project.id} userId={user.id} canSeeAll={canEdit} onOpen={setSelected} />}
 
         {view === "Records" && (
           <Module title="Engineering records" intro={`Detailed engineering work stored inside ${project.name} — click any row to open, ${canEdit ? "edit and export it" : "review and export it"}.`} action={<button className="primary" onClick={() => openWizard()}>＋ New record</button>}>
@@ -1098,8 +1113,32 @@ function parseStringArray(value: unknown): string[] {
   try { return parseStringArray(JSON.parse(value)); } catch { return value ? [value] : []; }
 }
 
-function CalendarView({ records, userId, canSeeAll, onOpen }: { records: RecordItem[]; userId: string; canSeeAll: boolean; onOpen: (record: RecordItem) => void }) {
+function CalendarView({ records, projectId, userId, canSeeAll, onOpen }: { records: RecordItem[]; projectId: string; userId: string; canSeeAll: boolean; onOpen: (record: RecordItem) => void }) {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  type CalendarTask = { id: string; title: string; description: string; priority: string; status: string; dueAt: string | null; projectId: string; recordId: string | null; assignedToUserId: string | null };
+  const [tasks, setTasks] = useState<CalendarTask[]>([]);
+  const [taskError, setTaskError] = useState("");
+  const [openTask, setOpenTask] = useState<CalendarTask | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/tasks", { cache: "no-store", signal: controller.signal }).then(async (response) => {
+      if (!response.ok) throw new Error("Could not load task deadlines.");
+      const result = await response.json() as { tasks: CalendarTask[] };
+      if (!controller.signal.aborted) setTasks(result.tasks);
+    }).catch(() => {
+      if (!controller.signal.aborted) setTaskError("Could not load task deadlines. Reopen Calendar to retry.");
+    });
+    return () => controller.abort();
+  }, [projectId]);
+  const taskDays = new Map<number, CalendarTask[]>();
+  for (const task of tasks) {
+    if (task.projectId !== projectId || (!canSeeAll && task.assignedToUserId !== userId) || !task.dueAt || task.status === "Cancelled") continue;
+    const due = parseDeadline(task.dueAt);
+    if (due.getFullYear() !== month.getFullYear() || due.getMonth() !== month.getMonth()) continue;
+    const day = due.getDate();
+    taskDays.set(day, [...(taskDays.get(day) ?? []), task]);
+  }
+  const taskRecord = openTask?.recordId ? records.find((record) => record.id === openTask.recordId) : undefined;
   const visible = records.filter((record) => canSeeAll || record.ownerUserId === userId || record.reviewerUserIds.includes(userId) || record.reviewerUserId === userId);
   const firstDay = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
@@ -1109,13 +1148,21 @@ function CalendarView({ records, userId, canSeeAll, onOpen }: { records: RecordI
   const recordsForDay = (day: number) => visible.filter((record) => recordDeadline(record) && (() => { const due = parseDeadline(recordDeadline(record)!); return due.getFullYear() === month.getFullYear() && due.getMonth() === month.getMonth() && due.getDate() === day; })());
   const noDeadline = visible.filter((record) => !recordDeadline(record) && record.status !== "Approved");
 
-  return <Module title="Deadline calendar" intro={canSeeAll ? "Project-wide review and documentation deadlines across every sub-project." : "Your assigned documentation deadlines and returned work."} action={<button type="button" className="primary" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Today</button>}>
+  return <Module title="Deadline calendar" intro={canSeeAll ? "Project-wide task, review and document deadlines." : "Your assigned task and document deadlines."} action={<button type="button" className="primary" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Today</button>}>
+    {taskError && <p role="alert">{taskError}</p>}
     <section className="calendar-shell">
       <header className="calendar-toolbar"><button type="button" className="secondary" aria-label="Previous month" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}>←</button><h2>{monthLabel}</h2><button type="button" className="secondary" aria-label="Next month" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}>→</button></header>
       <div className="calendar-weekdays">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <strong key={day}>{day}</strong>)}</div>
-      <div className="calendar-grid">{cells.map((day, index) => { const dayRecords = day > 0 && day <= daysInMonth ? recordsForDay(day) : []; return <div className={`calendar-day ${day < 1 || day > daysInMonth ? "outside" : ""}`} key={`${month.toISOString()}-${index}`}><span>{day > 0 && day <= daysInMonth ? day : ""}</span>{dayRecords.map((record) => <button key={record.id} className={deadlineClass(recordDeadline(record)!)} onClick={() => onOpen(record)}><b>{record.title}</b><small>{record.department || record.system} · {record.submittedRole || "Role not recorded"} · R{record.reviewRound || 1}</small><em>{record.status} · {formatSubmittedAt(recordDeadline(record)!)}</em></button>)}</div>; })}</div>
+      <div className="calendar-grid">{cells.map((day, index) => { const dayRecords = day > 0 && day <= daysInMonth ? recordsForDay(day) : []; return <div className={`calendar-day ${day < 1 || day > daysInMonth ? "outside" : ""}`} key={`${month.toISOString()}-${index}`}><span>{day > 0 && day <= daysInMonth ? day : ""}</span>{day > 0 && day <= daysInMonth && taskDays.get(day)?.map((task) => <button key={task.id} className={deadlineClass(task.dueAt!)} onClick={() => setOpenTask(task)}><b>{task.title}</b><small>Task · {task.priority}</small><em>{task.status} · {formatSubmittedAt(task.dueAt!)}</em></button>)}{dayRecords.map((record) => <button key={record.id} className={deadlineClass(recordDeadline(record)!)} onClick={() => onOpen(record)}><b>{record.title}</b><small>{record.department || record.system} · {record.submittedRole || "Role not recorded"} · R{record.reviewRound || 1}</small><em>{record.status} · {formatSubmittedAt(recordDeadline(record)!)}</em></button>)}</div>; })}</div>
       {noDeadline.length > 0 && <section className="calendar-unscheduled"><header><strong>Needs a deadline</strong><span>{noDeadline.length} records</span></header>{noDeadline.map((record) => <button key={record.id} onClick={() => onOpen(record)}><span>{record.title}</span><small>{record.system} · {record.status}</small></button>)}</section>}
     </section>
+    {openTask && <dialog open aria-labelledby="calendar-task-title" style={{ position: "fixed", inset: 0, margin: "auto", zIndex: 100, maxWidth: "min(90vw, 520px)", maxHeight: "85vh", overflow: "auto", padding: 24, background: "#111b20", color: "var(--text)", border: "1px solid var(--line)" }} onKeyDown={(event) => { if (event.key === "Escape") setOpenTask(null); }}>
+      <h2 id="calendar-task-title">{openTask.title}</h2>
+      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{openTask.description || "No description."}</p>
+      <dl><dt>Priority</dt><dd>{openTask.priority}</dd><dt>Status</dt><dd>{openTask.status}</dd><dt>Deadline</dt><dd>{formatDeadline(openTask.dueAt!)}</dd></dl>
+      {taskRecord ? <button className="secondary" onClick={() => { setOpenTask(null); onOpen(taskRecord); }}>Open document: {taskRecord.title}</button> : openTask.recordId && <p>The linked document is not available in your workspace.</p>}
+      <button className="secondary" autoFocus onClick={() => setOpenTask(null)}>Close task</button>
+    </dialog>}
   </Module>;
 }
 

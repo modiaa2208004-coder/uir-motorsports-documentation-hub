@@ -8,9 +8,11 @@
   "scripts": {
     "install:ci": "bash scripts/sites-env.sh -- npm ci",
     "dev": "bash scripts/sites-env.sh -- next dev --hostname 0.0.0.0",
+    "dev:email": "node scripts/run-email-pilot.mjs",
     "build": "bash scripts/sites-env.sh -- next build",
     "start": "bash scripts/sites-env.sh -- next start --hostname 0.0.0.0",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
+    "test:email": "node --test tests/email-pilot.test.mjs",
     "validate:artifact": "bash scripts/validate-artifact.sh",
     "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate"
@@ -18,6 +20,7 @@
   "dependencies": {
     "@azure/msal-node": "^5.5.0",
     "@azure/storage-blob": "^12.28.0",
+    "@supabase/supabase-js": "2.120.0",
     "better-sqlite3": "^12.4.1",
     "drizzle-orm": "0.45.2",
     "jspdf": "^3.0.3",

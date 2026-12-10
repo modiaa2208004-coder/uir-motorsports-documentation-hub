@@ -28,6 +28,7 @@ COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/public ./public
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/next.config.ts ./next.config.ts
+COPY --from=build /app/scripts ./scripts
 
 RUN mkdir -p /app/data/evidence && chown -R node:node /app
 USER node

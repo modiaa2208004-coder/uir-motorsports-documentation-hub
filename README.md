@@ -36,6 +36,8 @@ docker compose up --build -d
 
 Local development uses `AUTH_MODE=local`. Local accounts are configured through environment variables such as `LOCAL_AUTH_USERS`; do not commit secrets or real credentials. Production authentication is designed for Microsoft Entra ID.
 
+For the independent team pilot, use `AUTH_MODE=email` with Supabase Auth and the Hub's invitation list. `npm run dev:email` opens a loopback-only demo with mock delivery. See [the email pilot setup and Windows test steps](./TEAM_EMAIL_PILOT.md) before configuring real email.
+
 Evidence files use Azure Blob Storage when `AZURE_STORAGE_CONNECTION_STRING` and `AZURE_STORAGE_CONTAINER` are configured. Without Azure credentials, local development stores evidence under `.sites-runtime/evidence/`.
 
 The SQLite database defaults to `.sites-runtime/data/app.sqlite` locally. Docker production stores it in the `/app/data` volume. The application automatically applies pending Drizzle migrations when the database connection starts.

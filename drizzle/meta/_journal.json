@@ -85,6 +85,13 @@
       "when": 1786325333885,
       "tag": "0011_milky_omega_flight",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796679210095,
+      "tag": "0012_mysterious_firestar",
+      "breakpoints": true
     }
   ]
 }
